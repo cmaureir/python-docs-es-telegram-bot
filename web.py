@@ -1,14 +1,15 @@
+from __future__ import annotations
+
 import hashlib
 import hmac
 import json
 import urllib.parse
 
 import requests
-from emoji import emojize
 from flask import Flask, Response, abort, request
-from telegram.helpers import escape_markdown
 
-from lib.config import DOCS_URL, get_setting
+from lib import messages
+from lib.config import get_setting
 
 app = Flask(__name__)
 
@@ -17,48 +18,26 @@ SECRET = get_setting("shhh", "WEBHOOK_SECRET")
 CHAT_ID = get_setting("donde", "WEBHOOK_CHAT_ID")
 
 
-def esc(text):
-    return escape_markdown(str(text), version=2)
-
-
-def esc_url(url):
-    return escape_markdown(url, version=2, entity_type="text_link")
-
-
-def opened_pr_msg(pr):
-    mega = emojize(":mega:", language="alias")
-    relax = emojize(":relaxed:", language="alias")
-    login = pr["user"]["login"]
-    msg = (
-        f"Nuevo *Pull\\-Request*\\! {mega}\n"
-        f"\\-\\> [{esc(pr['title'])}]({esc_url(pr['html_url'])})\n"
-        f"Gracias [{esc(login)}]({esc_url('https://github.com/' + login)}) {relax}"
+def share_url(pr: dict) -> str:
+    text = (
+        "Acabo de contribuir a Python con una traducción al español"
+        f" del archivo: {pr['html_url']} #PythonDocsEs ¡Únete a la iniciativa! "
+        f"{messages.CONTRIBUTING_URL}"
     )
-    return msg
+    return f"https://twitter.com/intent/tweet?text={urllib.parse.quote(text)}"
 
 
-def merged_pr_msg(pr):
-    docs_url = f"{DOCS_URL}/CONTRIBUTING.html"
-    twit_msg = (
-        f"Acabo de contribuir a Python con una traducción al español"
-        f" del archivo: {pr['html_url']} #PythonDocsEs ¡Únete a la iniciativa! {docs_url}"
+def opened_pr_msg(pr: dict) -> str:
+    return messages.webhook_opened(pr["title"], pr["html_url"], pr["user"]["login"])
+
+
+def merged_pr_msg(pr: dict) -> str:
+    return messages.webhook_merged(
+        pr["title"], pr["html_url"], pr["user"]["login"], share_url(pr)
     )
-    base_url = "https://twitter.com/intent/tweet?text="
-    url_twit = f"{base_url}{urllib.parse.quote(twit_msg)}"
-    clap = emojize(":clap:", language="alias")
-    tada = emojize(":tada:", language="alias")
-    login = pr["user"]["login"]
-    msg = (
-        f"Nuevo *merge*\\! {tada}{tada}{tada}\n"
-        f"\\-\\> [{esc(pr['title'])}]({esc_url(pr['html_url'])})\n"
-        f"Gracias [{esc(login)}]({esc_url('https://github.com/' + login)}) "
-        f"{clap}{clap}{clap} "
-        f"puedes [compartirlo en Twitter\\!]({esc_url(url_twit)})"
-    )
-    return msg
 
 
-def process_data(data):
+def process_data(data: dict) -> str:
     action = data.get("action")
     pr = data.get("pull_request")
     if not pr:
@@ -73,7 +52,7 @@ def process_data(data):
     return ""
 
 
-def send_message(msg):
+def send_message(msg: str) -> bool:
     url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
     data = {
         "chat_id": CHAT_ID,
@@ -92,7 +71,7 @@ def send_message(msg):
 
 
 @app.route("/webhook", methods=["POST"])
-def respond():
+def respond() -> Response:
     if not (TOKEN and SECRET and CHAT_ID):
         abort(500, "Webhook is not configured")
 

@@ -1,9 +1,13 @@
+from __future__ import annotations
+
 import logging
 import re
+from typing import Optional
 
 from bs4 import BeautifulSoup
 
-from lib.common import clean, http_get
+from lib import messages
+from lib.common import http_get
 from lib.config import DOCS_URL
 
 PROGRESS_URL = f"{DOCS_URL}/progress.html"
@@ -12,15 +16,15 @@ CACHE_TTL = 300
 logger = logging.getLogger(__name__)
 
 
-async def get_progress_data():
+async def get_progress_data() -> Optional[dict]:
     r = await http_get(PROGRESS_URL, ttl=CACHE_TTL)
     if r is None or not r.text:
         return None
     return parse_progress(r.text)
 
 
-def parse_progress(page):
-    data = {}
+def parse_progress(page: str) -> Optional[dict]:
+    data: dict[str, dict] = {}
     soup = BeautifulSoup(page, features="html.parser")
     # Get the first <pre> section
     pres = soup.find_all("pre")
@@ -38,7 +42,7 @@ def parse_progress(page):
 
     title = None
     for line in lines:
-        percentage = 0
+        percentage = "0"
         if percentage_search := re_percentage.search(line):
             percentage = percentage_search.group(1)
 
@@ -71,28 +75,31 @@ def parse_progress(page):
 
 
 # /progress
-async def get_progress():
+async def get_progress() -> str:
     data = await get_progress_data()
     if not data:
-        return "No se pudo obtener el progreso"
+        return messages.progress_unavailable()
     length = max(len(i) for i in data.keys()) + 1
-    message = ''.join(f"{key:<{length}}: ({value['percentage']:>5}%)\n"
-                      for key, value in data.items() if key != "Completados")
+    table = "".join(
+        f"{key:<{length}}: ({value['percentage']:>5}%)\n"
+        for key, value in data.items()
+        if key != "Completados"
+    )
+    return messages.progress_summary(table, data["Completados"]["percentage"])
 
-    msg = f"*Progress*\n```\n{clean(message)}\n```"
-    msg += f"\nArchivos completados: {data['Completados']['percentage']}"
-    return msg
 
-
-# /progress <TITLE>
-async def get_progress_details(title):
+# /progress <section>
+async def get_progress_details(title: str) -> str:
     data = await get_progress_data()
     if data is None:
-        return "No se pudo obtener el progreso"
+        return messages.progress_unavailable()
     if title == "Completados" or title not in data:
-        return f"Section: *{clean(title)}* not found"
+        return messages.section_not_found(title)
 
     length = max(len(i) for i in data[title].keys()) + 3  # includes "percentage"
-    message = ''.join(f"{key:<{length}}: {value['entries']:>9} ({value['percentage']:>5}%)\n"
-                      for key, value in data[title].items() if key != "percentage")
-    return f"Section *{clean(title)}* {clean(data[title]['percentage'])}%\n```\n{clean(message)}\n```"
+    table = "".join(
+        f"{key:<{length}}: {value['entries']:>9} ({value['percentage']:>5}%)\n"
+        for key, value in data[title].items()
+        if key != "percentage"
+    )
+    return messages.progress_section(title, data[title]["percentage"], table)

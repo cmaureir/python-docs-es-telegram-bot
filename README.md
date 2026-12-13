@@ -10,6 +10,8 @@ documentation to Spanish.
 * `/progress <section>` to get details of the specific 'section'.
   (e.g.: `/progress c-api`)
 
+* `/top` to see who has contributed the most merged Pull-requests this month.
+
 * `/prs` to get a list of all the open Pull-requests
 * `/prs <ID>` get details of the specific Pull-request 'ID'
   (e.g.: `/prs 292`)
@@ -17,7 +19,7 @@ documentation to Spanish.
 ## Data source
 
 * The `/progress` command query the website: https://python-docs-es.readthedocs.io/es/3.10/progress.html
-* The `/prs` command query the PRs from the repository: https://github.com/python/python-docs-es/pulls
+* The `/prs` and `/top` commands query the PRs from the repository: https://github.com/python/python-docs-es/pulls
 
 ## Setup
 
