@@ -11,7 +11,7 @@ CONFIG_PATH = Path(
 _config = configparser.ConfigParser()
 _config.read(CONFIG_PATH)
 
-DOCS_VERSION = "3.10"
+DOCS_VERSION = "3.14"
 DOCS_URL = f"https://python-docs-es.readthedocs.io/es/{DOCS_VERSION}"
 
 
