@@ -1,11 +1,13 @@
 import configparser
 import hashlib
 import hmac
+import json
 import urllib.parse
 
 import requests
 from emoji import emojize
 from flask import Flask, Response, abort, request
+from telegram.helpers import escape_markdown
 
 app = Flask(__name__)
 
@@ -17,14 +19,22 @@ SECRET = config["DEFAULT"]["shhh"]
 CHAT_ID = config["DEFAULT"]["donde"]
 
 
+def esc(text):
+    return escape_markdown(str(text), version=2)
+
+
+def esc_url(url):
+    return escape_markdown(url, version=2, entity_type="text_link")
+
+
 def opened_pr_msg(pr):
     mega = emojize(":mega:", language="alias")
     relax = emojize(":relaxed:", language="alias")
     login = pr["user"]["login"]
     msg = (
-        f"Nuevo *Pull-Request*! {mega}\n"
-        f"-> [{pr['title']}]({pr['html_url']})\n"
-        f"Gracias [{login}](https://github.com/{login}) {relax}"
+        f"Nuevo *Pull\\-Request*\\! {mega}\n"
+        f"\\-\\> [{esc(pr['title'])}]({esc_url(pr['html_url'])})\n"
+        f"Gracias [{esc(login)}]({esc_url('https://github.com/' + login)}) {relax}"
     )
     return msg
 
@@ -41,49 +51,66 @@ def merged_pr_msg(pr):
     tada = emojize(":tada:", language="alias")
     login = pr["user"]["login"]
     msg = (
-        f"Nuevo *merge*! {tada}{tada}{tada}\n"
-        f"-> [{pr['title']}]({pr['html_url']})\n"
-        f"Gracias [{login}](https://github.com/{login}) {clap}{clap}{clap} "
-        f"puedes [compartirlo en Twitter!]({url_twit})"
+        f"Nuevo *merge*\\! {tada}{tada}{tada}\n"
+        f"\\-\\> [{esc(pr['title'])}]({esc_url(pr['html_url'])})\n"
+        f"Gracias [{esc(login)}]({esc_url('https://github.com/' + login)}) "
+        f"{clap}{clap}{clap} "
+        f"puedes [compartirlo en Twitter\\!]({esc_url(url_twit)})"
     )
     return msg
 
 
 def process_data(data):
-    action = data["action"]
-    pr = data["pull_request"]
+    action = data.get("action")
+    pr = data.get("pull_request")
+    if not pr:
+        return ""
     try:
         if action == "opened" and not pr["merged"]:
             return opened_pr_msg(pr)
         elif action == "closed" and pr["merged"]:
             return merged_pr_msg(pr)
-    except BaseException as e:
-        print("Unexpected exception", e)
-        return ""
+    except Exception as e:
+        print("Unexpected exception", repr(e))
+    return ""
 
 
 def send_message(msg):
     url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
-    data = {"chat_id": CHAT_ID, "text": msg, "parse_mode": "Markdown", "no_webpage": 1}
-    print(requests.post(url, data).json())
+    data = {
+        "chat_id": CHAT_ID,
+        "text": msg,
+        "parse_mode": "MarkdownV2",
+        "link_preview_options": json.dumps({"is_disabled": True}),
+    }
+    try:
+        r = requests.post(url, data, timeout=10)
+    except requests.RequestException as e:
+        print("Telegram request failed:", repr(e))
+        return False
+    if not r.ok:
+        print("Telegram error:", r.status_code, r.text)
+    return r.ok
 
 
 @app.route("/webhook", methods=["POST"])
 def respond():
-    signature = request.headers.get("X-Hub-Signature")
-    if not signature or not signature.startswith("sha1="):
-        abort(400, "X-Hub-Signature required")
+    signature = request.headers.get("X-Hub-Signature-256")
+    if not signature or not signature.startswith("sha256="):
+        abort(400, "X-Hub-Signature-256 required")
 
-    digest = hmac.new(SECRET.encode("utf-8"), request.data, hashlib.sha1).hexdigest()
+    digest = hmac.new(SECRET.encode("utf-8"), request.data, hashlib.sha256).hexdigest()
 
-    if not hmac.compare_digest(signature, f"sha1={digest}"):
+    if not hmac.compare_digest(signature, f"sha256={digest}"):
         abort(400, "Invalid Signature")
 
-    data = request.json
-    msg = process_data(data)
-    print(msg)
+    # Only pull_request events are relevant (ignore e.g. "ping")
+    if request.headers.get("X-GitHub-Event") != "pull_request":
+        return Response(status=204)
+
+    msg = process_data(request.get_json(force=True, silent=True) or {})
     if msg:
-        status = send_message(msg)
+        send_message(msg)
 
     return Response(status=200)
 

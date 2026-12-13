@@ -1,6 +1,6 @@
 import configparser
+import html
 import logging
-from pprint import pprint
 
 from emoji import emojize
 from telegram import LinkPreviewOptions
@@ -12,27 +12,16 @@ from lib.ghub import get_prs, get_prs_details
 from lib.web import get_progress, get_progress_details
 
 
-async def control_test(update, context):
-    chat_id = str(update.effective_chat.id).replace("-", "\-")
-    pprint(update)
-    await context.bot.send_message(
-        chat_id=update.effective_chat.id,
-        text=f"It's working [123](https://google.de)\nID:{chat_id}",
-        parse_mode=ParseMode.MARKDOWN_V2,
-    )
-
-
 async def control_tutoriales(update, context):
-    pprint(update)
     tv = emojize(":tv:", language="alias")
     await context.bot.send_message(
         chat_id=update.effective_chat.id,
         text=(
             f"Video tutoriales {tv}:"
             "\n ▸ [Fork y primeros pasos](https://www.youtube.com/watch?v=OgJQJXrWuu0)"
-            "\n ▸ [Creando un Pull\-request](https://www.youtube.com/watch?v=hbHNTIrxSzk)"
-            "\n ▸ [Revisando Pull\-request](https://www.youtube.com/watch?v=uIaQMTuwtoU)"
-            "\n ▸ [Revisando comentarios en un Pull\-request](https://www.youtube.com/watch?v=SH8HGBPASYY)"
+            "\n ▸ [Creando un Pull\\-request](https://www.youtube.com/watch?v=hbHNTIrxSzk)"
+            "\n ▸ [Revisando Pull\\-request](https://www.youtube.com/watch?v=uIaQMTuwtoU)"
+            "\n ▸ [Revisando comentarios en un Pull\\-request](https://www.youtube.com/watch?v=SH8HGBPASYY)"
         ),
         parse_mode=ParseMode.MARKDOWN_V2,
         link_preview_options=LinkPreviewOptions(is_disabled=True),
@@ -64,7 +53,7 @@ def get_progress_message(update, context):
     if arg == "":
         msg = get_progress()
     elif arg == "help":
-        msg = (
+        msg = clean(
             "usage:"
             "\n\t/progress : to get a general summary"
             "\n\t/progress <section> : to get the details of the <section>"
@@ -77,15 +66,20 @@ def get_progress_message(update, context):
 
 async def control_progress(update, context):
     msg = get_progress_message(update, context)
-    # In case the message is too long
+    # In case the message is too long, cut on a line boundary and keep
+    # the code fence balanced
     if len(msg) >= 3000:
-        new_msg = ""
-        for i in msg.split("\n"):
-            new_msg += i + "\n"
-            if len(new_msg) > 3000:
+        lines = []
+        size = 0
+        for line in msg.split("\n"):
+            size += len(line) + 1
+            if size > 3000:
                 break
-        msg = new_msg[:]
-        msg += "\n```\n mensaje cortado debido a ser muy largo"
+            lines.append(line)
+        msg = "\n".join(lines)
+        if msg.count("```") % 2:
+            msg += "\n```"
+        msg += "\n\nmensaje cortado debido a ser muy largo"
     await context.bot.send_message(
         chat_id=update.effective_chat.id,
         text=msg,
@@ -108,12 +102,12 @@ def get_prs_message(update, context):
     if arg == "":
         msg = get_prs()
     elif arg == "help":
-        msg = update_msg
+        msg = clean(update_msg)
     else:
         try:
             msg = get_prs_details(int(arg))
-        except:
-            msg = f"Invalid Pull\-request ID: *{arg}*"
+        except ValueError:
+            msg = f"Invalid Pull\\-request ID: *{clean(arg)}*"
 
     return msg
 
@@ -131,13 +125,10 @@ async def control_prs(update, context):
 async def welcome(update, context):
     for new_user_obj in update.message.new_chat_members:
         chat_id = update.message.chat.id
-        new_user = ""
-
-        try:
-            new_user = "@" + new_user_obj["username"]
-        except Exception as e:
-            new_user = new_user_obj["first_name"]
-            print(e)
+        if new_user_obj.username:
+            new_user = "@" + new_user_obj.username
+        else:
+            new_user = html.escape(new_user_obj.full_name)
 
         party = emojize(":tada:", language="alias")
         confetti = emojize(":confetti_ball:", language="alias")
@@ -163,7 +154,6 @@ if __name__ == "__main__":
 
     application = Application.builder().token(TOKEN).build()
 
-    application.add_handler(CommandHandler("test", control_test))
     application.add_handler(CommandHandler("help", control_help))
     application.add_handler(CommandHandler("progress", control_progress))
     application.add_handler(CommandHandler("prs", control_prs))

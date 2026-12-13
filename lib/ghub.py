@@ -1,34 +1,45 @@
 import requests
 
-from lib.common import clean
+from lib.common import clean, clean_url
+
+API_URL = "https://api.github.com/repos/python/python-docs-es/pulls"
+PR_URL = "https://github.com/python/python-docs-es/pull"
+TIMEOUT = 10
 
 
-def get_prs_data():
-    gurl = "https://api.github.com/repos/python/python-docs-es/pulls"
-    params = dict(state="open")
-    r = requests.get(url=gurl, params=params)
+def _get(url, **params):
+    try:
+        r = requests.get(url, params=params, timeout=TIMEOUT)
+    except requests.RequestException as e:
+        print(f"WARNING: GitHub request failed: {e}")
+        return None
     if r.status_code != 200:
-        print("WARNING: Empty request")
+        print(f"WARNING: GitHub returned {r.status_code}")
         return None
     return r.json()
 
 
 # /prs
 def get_prs():
-    prs = get_prs_data()
-    message = ''.join(f" \- [{pr['number']}](https://github.com/python/python-docs-es/pull/{pr['number']}) {clean(pr['title'].strip())}\n" for pr in prs)
+    prs = _get(API_URL, state="open", per_page=100)
+    if prs is None:
+        return "No se pudo obtener la lista de PRs"
+    message = "".join(
+        f"\\- [{pr['number']}]({PR_URL}/{pr['number']}) {clean(pr['title'].strip())}\n"
+        for pr in prs
+    )
     return f"*Open PRs*\n{message}"
 
 
 # /prs <ID>
 def get_prs_details(pr_id):
-    prs = get_prs_data()
-    for pr in prs:
-        if pr["number"] == pr_id:
-            details = f"[{pr['user']['login']}](https://github.com/{pr['user']['login']})\n".replace("-", "\-")
-            message = (f"\#{pr['number']} *{clean(pr['title'])}* by "
-                       f"{details}"
-                       f"Last update: {clean(pr['updated_at'])}\n"
-                       f"{clean(pr['html_url'])}\n")
-            return message
-    return f"PR *\#{pr_id}* not found"
+    pr = _get(f"{API_URL}/{pr_id}")
+    if pr is None:
+        return f"PR *\\#{pr_id}* not found"
+    login = pr["user"]["login"]
+    return (
+        f"\\#{pr['number']} *{clean(pr['title'])}* by "
+        f"[{clean(login)}]({clean_url('https://github.com/' + login)})\n"
+        f"Last update: {clean(pr['updated_at'])}\n"
+        f"{clean(pr['html_url'])}\n"
+    )
