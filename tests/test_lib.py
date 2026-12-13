@@ -1,0 +1,102 @@
+import asyncio
+from pathlib import Path
+from types import SimpleNamespace
+
+from lib import common, ghub
+from lib import web as progress
+
+FIXTURE = Path(__file__).parent / "fixtures" / "progress.html"
+
+
+def fake_get(payload):
+    async def _get(url, params=None, ttl=0):
+        return None if payload is None else SimpleNamespace(json=lambda: payload)
+    return _get
+
+
+def test_clean_escapes_reserved_characters():
+    assert common.clean("A_b [x]! (1.0)") == r"A\_b \[x\]\! \(1\.0\)"
+
+
+def test_clean_url_escapes_parenthesis():
+    assert common.clean_url("https://x/a_(b)") == r"https://x/a_(b\)"
+
+
+def test_parse_progress():
+    data = progress.parse_progress(FIXTURE.read_text())
+    assert set(data) == {"Referencia", "c-api", "Completados"}
+    assert data["c-api"]["percentage"] == "50.5"
+    assert data["Referencia"]["reference/a"] == {"entries": "1 / 10", "percentage": "10.0"}
+    assert data["Completados"]["percentage"] == 2
+
+
+def test_parse_progress_unexpected_layout():
+    assert progress.parse_progress("<p>nothing</p>") is None
+
+
+def test_parse_progress_ignores_entries_before_title():
+    page = "<pre>- orphan.po 1 / 2 (50%)\n# T (1%)</pre><pre>x</pre>"
+    assert "T" in progress.parse_progress(page)
+
+
+def test_progress_commands(monkeypatch):
+    data = progress.parse_progress(FIXTURE.read_text())
+
+    async def fake_data():
+        return data
+
+    monkeypatch.setattr(progress, "get_progress_data", fake_data)
+    assert "Archivos completados: 2" in asyncio.run(progress.get_progress())
+    assert "reference/a" in asyncio.run(progress.get_progress_details("Referencia"))
+    assert "not found" in asyncio.run(progress.get_progress_details("Completados"))
+    assert "not found" in asyncio.run(progress.get_progress_details("nope"))
+
+
+def test_progress_commands_when_unavailable(monkeypatch):
+    async def fake_data():
+        return None
+
+    monkeypatch.setattr(progress, "get_progress_data", fake_data)
+    assert "No se pudo" in asyncio.run(progress.get_progress())
+    assert "No se pudo" in asyncio.run(progress.get_progress_details("x"))
+
+
+def test_get_prs(monkeypatch):
+    prs = [{"number": 7, "title": " Fix_it! "}]
+    monkeypatch.setattr(ghub, "http_get", fake_get(prs))
+    msg = asyncio.run(ghub.get_prs())
+    assert r"[7](https://github.com/python/python-docs-es/pull/7) Fix\_it\!" in msg
+
+
+def test_get_prs_failure(monkeypatch):
+    monkeypatch.setattr(ghub, "http_get", fake_get(None))
+    assert "No se pudo" in asyncio.run(ghub.get_prs())
+    assert "not found" in asyncio.run(ghub.get_prs_details(1))
+
+
+def test_get_prs_details(monkeypatch):
+    pr = {
+        "number": 7, "title": "T", "user": {"login": "a-b"},
+        "updated_at": "2020-01-01", "html_url": "https://x/y",
+    }
+    monkeypatch.setattr(ghub, "http_get", fake_get(pr))
+    msg = asyncio.run(ghub.get_prs_details(7))
+    assert r"\#7 *T* by [a\-b](https://github.com/a-b)" in msg
+
+
+def test_http_get_caches(monkeypatch):
+    calls = []
+
+    class Client:
+        def __init__(self, **kw): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): pass
+        async def get(self, url, params=None):
+            calls.append(url)
+            return SimpleNamespace(status_code=200)
+
+    monkeypatch.setattr(common.httpx, "AsyncClient", Client)
+    common._cache.clear()
+    for _ in range(2):
+        assert asyncio.run(common.http_get("https://x", ttl=60)) is not None
+    assert len(calls) == 1

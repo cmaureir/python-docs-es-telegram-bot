@@ -1,4 +1,3 @@
-import configparser
 import hashlib
 import hmac
 import json
@@ -9,14 +8,13 @@ from emoji import emojize
 from flask import Flask, Response, abort, request
 from telegram.helpers import escape_markdown
 
+from lib.config import DOCS_URL, get_setting
+
 app = Flask(__name__)
 
-config = configparser.ConfigParser()
-config.read("config.ini")
-
-TOKEN = config["DEFAULT"]["arigato"]
-SECRET = config["DEFAULT"]["shhh"]
-CHAT_ID = config["DEFAULT"]["donde"]
+TOKEN = get_setting("arigato", "WEBHOOK_BOT_TOKEN")
+SECRET = get_setting("shhh", "WEBHOOK_SECRET")
+CHAT_ID = get_setting("donde", "WEBHOOK_CHAT_ID")
 
 
 def esc(text):
@@ -40,7 +38,7 @@ def opened_pr_msg(pr):
 
 
 def merged_pr_msg(pr):
-    docs_url = "https://python-docs-es.readthedocs.io/es/3.8/CONTRIBUTING.html"
+    docs_url = f"{DOCS_URL}/CONTRIBUTING.html"
     twit_msg = (
         f"Acabo de contribuir a Python con una traducción al español"
         f" del archivo: {pr['html_url']} #PythonDocsEs ¡Únete a la iniciativa! {docs_url}"
@@ -95,6 +93,9 @@ def send_message(msg):
 
 @app.route("/webhook", methods=["POST"])
 def respond():
+    if not (TOKEN and SECRET and CHAT_ID):
+        abort(500, "Webhook is not configured")
+
     signature = request.headers.get("X-Hub-Signature-256")
     if not signature or not signature.startswith("sha256="):
         abort(400, "X-Hub-Signature-256 required")

@@ -1,4 +1,3 @@
-import configparser
 import html
 import logging
 
@@ -8,6 +7,7 @@ from telegram.constants import ParseMode
 from telegram.ext import Application, CommandHandler, MessageHandler, filters
 
 from lib.common import clean
+from lib.config import DOCS_URL, get_setting
 from lib.ghub import get_prs, get_prs_details
 from lib.web import get_progress, get_progress_details
 
@@ -44,14 +44,14 @@ async def control_help(update, context):
     )
 
 
-def get_progress_message(update, context):
+async def get_progress_message(update, context):
     try:
         arg = context.args[0]
     except IndexError:
         arg = ""
 
     if arg == "":
-        msg = get_progress()
+        msg = await get_progress()
     elif arg == "help":
         msg = clean(
             "usage:"
@@ -59,13 +59,13 @@ def get_progress_message(update, context):
             "\n\t/progress <section> : to get the details of the <section>"
         )
     else:
-        msg = get_progress_details(arg)
+        msg = await get_progress_details(arg)
 
     return msg
 
 
 async def control_progress(update, context):
-    msg = get_progress_message(update, context)
+    msg = await get_progress_message(update, context)
     # In case the message is too long, cut on a line boundary and keep
     # the code fence balanced
     if len(msg) >= 3000:
@@ -88,7 +88,7 @@ async def control_progress(update, context):
     )
 
 
-def get_prs_message(update, context):
+async def get_prs_message(update, context):
     update_msg = (
         "Usage:"
         "\n\t/prs : to get a list of the open PRs"
@@ -100,12 +100,12 @@ def get_prs_message(update, context):
         arg = ""
 
     if arg == "":
-        msg = get_prs()
+        msg = await get_prs()
     elif arg == "help":
         msg = clean(update_msg)
     else:
         try:
-            msg = get_prs_details(int(arg))
+            msg = await get_prs_details(int(arg))
         except ValueError:
             msg = f"Invalid Pull\\-request ID: *{clean(arg)}*"
 
@@ -113,7 +113,7 @@ def get_prs_message(update, context):
 
 
 async def control_prs(update, context):
-    msg = get_prs_message(update, context)
+    msg = await get_prs_message(update, context)
     await context.bot.send_message(
         chat_id=update.effective_chat.id,
         text=msg,
@@ -132,7 +132,7 @@ async def welcome(update, context):
 
         party = emojize(":tada:", language="alias")
         confetti = emojize(":confetti_ball:", language="alias")
-        urldocs = "https://python-docs-es.readthedocs.io/es/3.10/CONTRIBUTING.html"
+        urldocs = f"{DOCS_URL}/CONTRIBUTING.html"
         msg = (
             f"Yay! se nos une una nueva persona al grupo {party}\n"
             f"{new_user} recuerda mirar la página para comenzar: {urldocs}\n"
@@ -147,10 +147,12 @@ if __name__ == "__main__":
         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO
     )
 
-    config = configparser.ConfigParser()
-    config.read("config.ini")
+    # httpx logs every request URL, which includes the bot token
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
-    TOKEN = config["DEFAULT"]["Token"]
+    TOKEN = get_setting("Token", "BOT_TOKEN")
+    if not TOKEN:
+        raise SystemExit("Missing bot token: set BOT_TOKEN or Token in config.ini")
 
     application = Application.builder().token(TOKEN).build()
 

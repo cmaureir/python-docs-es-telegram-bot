@@ -1,27 +1,18 @@
-import requests
-
-from lib.common import clean, clean_url
+from lib.common import clean, clean_url, http_get
 
 API_URL = "https://api.github.com/repos/python/python-docs-es/pulls"
 PR_URL = "https://github.com/python/python-docs-es/pull"
-TIMEOUT = 10
+CACHE_TTL = 60
 
 
-def _get(url, **params):
-    try:
-        r = requests.get(url, params=params, timeout=TIMEOUT)
-    except requests.RequestException as e:
-        print(f"WARNING: GitHub request failed: {e}")
-        return None
-    if r.status_code != 200:
-        print(f"WARNING: GitHub returned {r.status_code}")
-        return None
-    return r.json()
+async def _get_json(url, **params):
+    r = await http_get(url, params=params, ttl=CACHE_TTL)
+    return r.json() if r else None
 
 
 # /prs
-def get_prs():
-    prs = _get(API_URL, state="open", per_page=100)
+async def get_prs():
+    prs = await _get_json(API_URL, state="open", per_page=100)
     if prs is None:
         return "No se pudo obtener la lista de PRs"
     message = "".join(
@@ -32,8 +23,8 @@ def get_prs():
 
 
 # /prs <ID>
-def get_prs_details(pr_id):
-    pr = _get(f"{API_URL}/{pr_id}")
+async def get_prs_details(pr_id):
+    pr = await _get_json(f"{API_URL}/{pr_id}")
     if pr is None:
         return f"PR *\\#{pr_id}* not found"
     login = pr["user"]["login"]

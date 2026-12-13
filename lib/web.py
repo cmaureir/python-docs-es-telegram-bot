@@ -1,33 +1,31 @@
+import logging
 import re
 
-import requests
 from bs4 import BeautifulSoup
 
-from lib.common import clean
+from lib.common import clean, http_get
+from lib.config import DOCS_URL
 
-PROGRESS_URL = "https://python-docs-es.readthedocs.io/es/3.10/progress.html"
-TIMEOUT = 10
+PROGRESS_URL = f"{DOCS_URL}/progress.html"
+CACHE_TTL = 300
+
+logger = logging.getLogger(__name__)
 
 
-def get_progress_data():
-    try:
-        r = requests.get(PROGRESS_URL, timeout=TIMEOUT)
-    except requests.RequestException as e:
-        print(f"WARNING: progress request failed: {e}")
+async def get_progress_data():
+    r = await http_get(PROGRESS_URL, ttl=CACHE_TTL)
+    if r is None or not r.text:
         return None
-    if r.status_code != 200:
-        return None
+    return parse_progress(r.text)
 
-    page = r.text
-    if not page:
-        return None
 
+def parse_progress(page):
     data = {}
     soup = BeautifulSoup(page, features="html.parser")
     # Get the first <pre> section
     pres = soup.find_all("pre")
     if len(pres) < 2:
-        print("WARNING: unexpected progress page layout")
+        logger.warning("Unexpected progress page layout")
         return None
     div = pres[0]
     lines = [i for i in div.text.split("\n") if i]
@@ -73,8 +71,8 @@ def get_progress_data():
 
 
 # /progress
-def get_progress():
-    data = get_progress_data()
+async def get_progress():
+    data = await get_progress_data()
     if not data:
         return "No se pudo obtener el progreso"
     length = max(len(i) for i in data.keys()) + 1
@@ -87,8 +85,8 @@ def get_progress():
 
 
 # /progress <TITLE>
-def get_progress_details(title):
-    data = get_progress_data()
+async def get_progress_details(title):
+    data = await get_progress_data()
     if data is None:
         return "No se pudo obtener el progreso"
     if title == "Completados" or title not in data:
