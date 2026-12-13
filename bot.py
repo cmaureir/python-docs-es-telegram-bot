@@ -2,29 +2,30 @@ import configparser
 import logging
 from pprint import pprint
 
-import telegram
 from emoji import emojize
-from telegram.ext import CommandHandler, Filters, MessageHandler, Updater
+from telegram import LinkPreviewOptions
+from telegram.constants import ParseMode
+from telegram.ext import Application, CommandHandler, MessageHandler, filters
 
 from lib.common import clean
 from lib.ghub import get_prs, get_prs_details
 from lib.web import get_progress, get_progress_details
 
 
-def control_test(update, context):
+async def control_test(update, context):
     chat_id = str(update.effective_chat.id).replace("-", "\-")
     pprint(update)
-    context.bot.send_message(
+    await context.bot.send_message(
         chat_id=update.effective_chat.id,
         text=f"It's working [123](https://google.de)\nID:{chat_id}",
-        parse_mode=telegram.ParseMode.MARKDOWN_V2,
+        parse_mode=ParseMode.MARKDOWN_V2,
     )
 
 
-def control_tutoriales(update, context):
+async def control_tutoriales(update, context):
     pprint(update)
     tv = emojize(":tv:", language="alias")
-    context.bot.send_message(
+    await context.bot.send_message(
         chat_id=update.effective_chat.id,
         text=(
             f"Video tutoriales {tv}:"
@@ -33,12 +34,12 @@ def control_tutoriales(update, context):
             "\n ▸ [Revisando Pull\-request](https://www.youtube.com/watch?v=uIaQMTuwtoU)"
             "\n ▸ [Revisando comentarios en un Pull\-request](https://www.youtube.com/watch?v=SH8HGBPASYY)"
         ),
-        parse_mode=telegram.ParseMode.MARKDOWN_V2,
-        disable_web_page_preview=True,
+        parse_mode=ParseMode.MARKDOWN_V2,
+        link_preview_options=LinkPreviewOptions(is_disabled=True),
     )
 
 
-def control_help(update, context):
+async def control_help(update, context):
     msg = (
         "Usage:"
         "\n\t/progress : resumen general"
@@ -47,10 +48,10 @@ def control_help(update, context):
         "\n\t/prs <ID> : detalles de un PR determinado por <ID>"
         "\n\t/tutoriales : lista de video tutoriales"
     )
-    context.bot.send_message(
+    await context.bot.send_message(
         chat_id=update.effective_chat.id,
         text=clean(msg),
-        parse_mode=telegram.ParseMode.MARKDOWN_V2,
+        parse_mode=ParseMode.MARKDOWN_V2,
     )
 
 
@@ -74,7 +75,7 @@ def get_progress_message(update, context):
     return msg
 
 
-def control_progress(update, context):
+async def control_progress(update, context):
     msg = get_progress_message(update, context)
     # In case the message is too long
     if len(msg) >= 3000:
@@ -85,11 +86,11 @@ def control_progress(update, context):
                 break
         msg = new_msg[:]
         msg += "\n```\n mensaje cortado debido a ser muy largo"
-    context.bot.send_message(
+    await context.bot.send_message(
         chat_id=update.effective_chat.id,
         text=msg,
-        parse_mode=telegram.ParseMode.MARKDOWN_V2,
-        disable_web_page_preview=True,
+        parse_mode=ParseMode.MARKDOWN_V2,
+        link_preview_options=LinkPreviewOptions(is_disabled=True),
     )
 
 
@@ -117,17 +118,17 @@ def get_prs_message(update, context):
     return msg
 
 
-def control_prs(update, context):
+async def control_prs(update, context):
     msg = get_prs_message(update, context)
-    context.bot.send_message(
+    await context.bot.send_message(
         chat_id=update.effective_chat.id,
         text=msg,
-        parse_mode=telegram.ParseMode.MARKDOWN_V2,
-        disable_web_page_preview=True,
+        parse_mode=ParseMode.MARKDOWN_V2,
+        link_preview_options=LinkPreviewOptions(is_disabled=True),
     )
 
 
-def welcome(update, context):
+async def welcome(update, context):
     for new_user_obj in update.message.new_chat_members:
         chat_id = update.message.chat.id
         new_user = ""
@@ -147,7 +148,7 @@ def welcome(update, context):
             f"y espera la bienvenida de los miembros actuales! {confetti}"
         )
 
-        context.bot.send_message(chat_id=chat_id, text=msg, parse_mode="HTML")
+        await context.bot.send_message(chat_id=chat_id, text=msg, parse_mode=ParseMode.HTML)
 
 
 if __name__ == "__main__":
@@ -160,26 +161,15 @@ if __name__ == "__main__":
 
     TOKEN = config["DEFAULT"]["Token"]
 
-    updater = Updater(token=TOKEN, use_context=True)
+    application = Application.builder().token(TOKEN).build()
 
-    dispatcher = updater.dispatcher
+    application.add_handler(CommandHandler("test", control_test))
+    application.add_handler(CommandHandler("help", control_help))
+    application.add_handler(CommandHandler("progress", control_progress))
+    application.add_handler(CommandHandler("prs", control_prs))
+    application.add_handler(CommandHandler("tutoriales", control_tutoriales))
+    application.add_handler(
+        MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, welcome)
+    )
 
-    test_handler = CommandHandler("test", control_test)
-    dispatcher.add_handler(test_handler)
-
-    help_handler = CommandHandler("help", control_help)
-    dispatcher.add_handler(help_handler)
-
-    progress_handler = CommandHandler("progress", control_progress, pass_args=True)
-    dispatcher.add_handler(progress_handler)
-
-    prs_handler = CommandHandler("prs", control_prs, pass_args=True)
-    dispatcher.add_handler(prs_handler)
-
-    tutoriales_handler = CommandHandler("tutoriales", control_tutoriales, pass_args=True)
-    dispatcher.add_handler(tutoriales_handler)
-
-    welcome_handler = MessageHandler(Filters.status_update.new_chat_members, welcome)
-    dispatcher.add_handler(welcome_handler)
-
-    updater.start_polling()
+    application.run_polling()

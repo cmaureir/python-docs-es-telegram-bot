@@ -18,8 +18,8 @@ CHAT_ID = config["DEFAULT"]["donde"]
 
 
 def opened_pr_msg(pr):
-    mega = emojize(":mega:", use_aliases=True)
-    relax = emojize(":relaxed:", use_aliases=True)
+    mega = emojize(":mega:", language="alias")
+    relax = emojize(":relaxed:", language="alias")
     login = pr["user"]["login"]
     msg = (
         f"Nuevo *Pull-Request*! {mega}\n"
@@ -37,8 +37,8 @@ def merged_pr_msg(pr):
     )
     base_url = "https://twitter.com/intent/tweet?text="
     url_twit = f"{base_url}{urllib.parse.quote(twit_msg)}"
-    clap = emojize(":clap:", use_aliases=True)
-    tada = emojize(":tada:", use_aliases=True)
+    clap = emojize(":clap:", language="alias")
+    tada = emojize(":tada:", language="alias")
     login = pr["user"]["login"]
     msg = (
         f"Nuevo *merge*! {tada}{tada}{tada}\n"
