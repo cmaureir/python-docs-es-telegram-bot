@@ -18,7 +18,7 @@ documentation to Spanish.
 
 ## Data source
 
-* The `/progress` command query the website: https://python-docs-es.readthedocs.io/es/3.10/progress.html
+* The `/progress` command query the website: https://python-docs-es.readthedocs.io/es/3.14/progress.html
 * The `/prs` and `/top` commands query the PRs from the repository: https://github.com/python/python-docs-es/pulls
 
 ## Setup

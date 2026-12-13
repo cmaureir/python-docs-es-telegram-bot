@@ -1,14 +1,23 @@
 <html><body>
-<pre>
-# Referencia (10.0%)
-- reference/a.po 1 / 10 (10.0%)
-- reference/b.po 5 / 5 (100%)
-# c-api (50.5%)
-- c-api/x.po 2 / 4 (50.0%)
+<pre>$ potodo .
+1 directory  70.15% done
+└── 3.14/  70.15% done
+    ├── about.po                          60.0% translated    6/10,  4 fuzzy
+    ├── bugs.po                           90.0% translated   27/30,  2 fuzzy
+    ├── c-api/  63.16% done
+    │   ├── allocation.po                 12.0% translated    4/31,  3 fuzzy
+    │   └── bytes.po                      93.0% translated   62/66
+    ├── cpython/  63.16% done
+    │   └── Lib/  63.16% done
+    │       └── test/  63.16% done
+    │           ├── fuzzy.po               0.0% translated    0/4
+    │           └── general.po            88.0% translated    8/9
+    └── whatsnew/  80.22% done
+        └── 3.2.po                        99.0% translated 574/576,  2 fuzzy
 </pre>
-<pre>
-Completados:
-done1.po
-done2.po
+<pre>$ python scripts/completed_files.py
+c-api/abstract.po              :: 100%
+c-api/bytes.po                 :: 93%
+whatsnew/3.10.po               :: 100%
 </pre>
 </body></html>

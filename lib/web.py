@@ -23,54 +23,68 @@ async def get_progress_data() -> Optional[dict]:
     return parse_progress(r.text)
 
 
+# Lines of the `potodo` tree printed in the first <pre> block, e.g.:
+#     ├── c-api/  63.16% done
+#     │   ├── arg.po       63.0% translated  130/205, 59 fuzzy
+RE_DIR = re.compile(r"^(?P<prefix>[│ ]*)[├└]── (?P<name>[^\s/]+)/\s+(?P<pct>\d+(?:\.\d+)?)% done")
+RE_FILE = re.compile(
+    r"^(?P<prefix>[│ ]*)[├└]── (?P<name>\S+)\.po\s+(?P<pct>\d+(?:\.\d+)?)% translated"
+    r"\s+(?P<done>\d+)/(?P<total>\d+)"
+)
+RE_TOTAL = re.compile(r"(\d+(?:\.\d+)?)% done")
+INDENT = 4  # characters per tree level
+MISC = "misc"
+
+
 def parse_progress(page: str) -> Optional[dict]:
-    data: dict[str, dict] = {}
+    """Parse the progress page into {section: {"percentage": ..., file: {...}}}.
+
+    Sections are the first-level directories of the tree; files at the top
+    level go to "misc". "Completados" holds the number of finished files.
+    """
     soup = BeautifulSoup(page, features="html.parser")
-    # Get the first <pre> section
     pres = soup.find_all("pre")
     if len(pres) < 2:
         logger.warning("Unexpected progress page layout")
         return None
-    div = pres[0]
-    lines = [i for i in div.text.split("\n") if i]
 
-    # Regular expressions
-    re_percentage = re.compile(r"(\d+(?:\.\d+)?)%")
-    re_title = re.compile(r"# (.*) \(")
-    re_filename = re.compile(r"- (.*)\.po")
-    re_entries = re.compile(r" (\d+\s{1,}/\s{1,}\d+) \(")
+    lines = pres[0].text.split("\n")
+    total = next((m for line in lines if (m := RE_TOTAL.search(line))), None)
+    if total is None:
+        logger.warning("Unexpected progress page layout")
+        return None
 
-    title = None
+    data: dict[str, dict] = {"TOTAL": {"percentage": total.group(1)}}
+    stack: list[str] = []  # directories above the current line, root excluded
     for line in lines:
-        percentage = "0"
-        if percentage_search := re_percentage.search(line):
-            percentage = percentage_search.group(1)
+        if m := RE_DIR.match(line):
+            level = len(m["prefix"]) // INDENT
+            if level == 0:
+                continue  # the root directory (e.g. "3.14/")
+            stack = stack[: level - 1] + [m["name"]]
+            if len(stack) == 1:
+                data.setdefault(stack[0], {"percentage": m["pct"]})
+        elif m := RE_FILE.match(line):
+            level = len(m["prefix"]) // INDENT
+            parents = stack[: level - 1]
+            section = parents[0] if parents else MISC
+            name = "/".join(parents[1:] + [m["name"]])
+            entries = data.setdefault(section, {"percentage": "0"})
+            entries[name] = {
+                "entries": f"{m['done']} / {m['total']}",
+                "percentage": m["pct"],
+            }
 
-        if line.startswith("#"):
-            title = ""
-            if title_search := re_title.search(line):
-                title = title_search.group(1).strip()
-            if not title:
-                title = "misc"
-            if title not in data:
-                data[title] = {"percentage": percentage}
-
-        elif line.startswith("-") and title is not None:
-            filename = ""
-            entries = ""
-            if filename_search := re_filename.search(line):
-                filename = filename_search.group(1).strip()
-            if entries_search := re_entries.search(line):
-                entries = entries_search.group(1).strip()
-
-            if filename not in data[title]:
-                data[title][filename] = {"entries": entries,
-                                         "percentage": percentage}
+    # The misc section has no percentage of its own: derive it from its files
+    if MISC in data:
+        files = [v for k, v in data[MISC].items() if k != "percentage"]
+        done = sum(int(f["entries"].split(" / ")[0]) for f in files)
+        count = sum(int(f["entries"].split(" / ")[1]) for f in files)
+        data[MISC]["percentage"] = f"{100 * done / count:.2f}" if count else "0"
 
     # Completed files
-    div = pres[1]
-    lines = [i for i in div.text.split("\n") if i]
-    data["Completados"] = {"percentage": len(lines) - 1}
+    finished = [line for line in pres[1].text.split("\n") if line.endswith(":: 100%")]
+    data["Completados"] = {"percentage": len(finished)}
     return data
 
 

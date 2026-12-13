@@ -25,19 +25,22 @@ def test_clean_url_escapes_parenthesis():
 
 def test_parse_progress():
     data = progress.parse_progress(FIXTURE.read_text())
-    assert set(data) == {"Referencia", "c-api", "Completados"}
-    assert data["c-api"]["percentage"] == "50.5"
-    assert data["Referencia"]["reference/a"] == {"entries": "1 / 10", "percentage": "10.0"}
+    assert list(data) == ["TOTAL", "misc", "c-api", "cpython", "whatsnew", "Completados"]
+    assert data["TOTAL"]["percentage"] == "70.15"
+    assert data["c-api"]["percentage"] == "63.16"
+    assert data["c-api"]["allocation"] == {"entries": "4 / 31", "percentage": "12.0"}
+    # Files at the top level are grouped as "misc", with a derived percentage
+    assert data["misc"]["bugs"]["entries"] == "27 / 30"
+    assert data["misc"]["percentage"] == "82.50"
+    # Nested directories belong to their first-level section
+    assert "Lib/test/fuzzy" in data["cpython"]
+    assert data["whatsnew"]["3.2"]["entries"] == "574 / 576"
+    # Only files at 100% count as completed
     assert data["Completados"]["percentage"] == 2
 
 
 def test_parse_progress_unexpected_layout():
     assert progress.parse_progress("<p>nothing</p>") is None
-
-
-def test_parse_progress_ignores_entries_before_title():
-    page = "<pre>- orphan.po 1 / 2 (50%)\n# T (1%)</pre><pre>x</pre>"
-    assert "T" in progress.parse_progress(page)
 
 
 def test_progress_commands(monkeypatch):
@@ -48,7 +51,7 @@ def test_progress_commands(monkeypatch):
 
     monkeypatch.setattr(progress, "get_progress_data", fake_data)
     assert "Archivos completados: 2" in asyncio.run(progress.get_progress())
-    assert "reference/a" in asyncio.run(progress.get_progress_details("Referencia"))
+    assert "allocation" in asyncio.run(progress.get_progress_details("c-api"))
     assert "no encontrada" in asyncio.run(progress.get_progress_details("Completados"))
     assert "no encontrada" in asyncio.run(progress.get_progress_details("nope"))
 
